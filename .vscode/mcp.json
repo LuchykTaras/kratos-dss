@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "my-mcp-server-8a275255": {
+      "type": "stdio",
+      "command": "D:\\TESS Export System\\Kratos\\.venv\\Scripts\\python.exe",
+      "args": [
+        "D:\\TESS Export System\\Kratos\\mcp_server.py"
+      ],
+      "env": {
+        "KRATOS_API_URL": "https://kratos-fz69.vercel.app"
+      }
+    }
+  }
+}
