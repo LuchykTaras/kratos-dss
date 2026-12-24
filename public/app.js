@@ -53,6 +53,7 @@ document.getElementById('evaluate-btn').addEventListener('click', async () => {
         if (!response.ok) throw new Error("Помилка сервера при розрахунку.");
         const data = await response.json();
         updateDashboard(data);
+        renderRecommendedNNTypes(data.architecture_synthesis?.recommended_nn_types);
     } catch (error) {
         alert("Не вдалося виконати розрахунок: " + error.message);
     } finally {
@@ -319,3 +320,35 @@ async function clearFacts() {
 
 renderSlotInputs();
 loadFacts();
+
+function renderRecommendedNNTypes(types) {
+    const card = document.getElementById("nn-types-card");
+    const container = document.getElementById("nn-types-container");
+    if (!card || !container) return;
+
+    if (!Array.isArray(types) || types.length === 0) {
+        card.style.display = "none";
+        container.innerHTML = "";
+        return;
+    }
+
+    container.innerHTML = types
+        .map(
+            (item) => `
+            <div class="nn-type-card">
+                <div class="nn-type-header">
+                    <span class="nn-type-title">${item.type}</span>
+                    <span class="nn-type-badge">${item.match_percent}%</span>
+                </div>
+                <div class="nn-type-bar-bg">
+                    <div class="nn-type-bar-fill" style="width: ${item.match_percent}%"></div>
+                </div>
+                <p class="nn-type-best"><strong>Для чого:</strong> ${item.best_for}</p>
+                <p class="nn-type-reason">${item.reason}</p>
+            </div>
+        `
+        )
+        .join("");
+
+    card.style.display = "block";
+}

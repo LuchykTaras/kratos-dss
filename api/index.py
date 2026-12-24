@@ -4,6 +4,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List
 import os
+import traceback
 import numpy as np
 import skfuzzy as fuzz
 from skfuzzy import control as ctrl
@@ -127,6 +128,7 @@ def api_clear_facts():
     NEXT_FACT_ID = 1
     return {"message": "Виконано (clear): робочу пам'ять повністю очищено.", "facts": WORKING_MEMORY}
 
+
 def recommend_neural_network_types(
     tz_text: str, domain: str, x1: float, x2: float, x3: float, x5: float, x7: float, x10: float
 ) -> List[Dict[str, Any]]:
@@ -243,6 +245,7 @@ def recommend_neural_network_types(
 
     results.sort(key=lambda r: r["match_percent"], reverse=True)
     return results[:4]
+
 
 # =====================================================================
 # МОДУЛЬ ДЛЯ ЛАБОРАТОРНОЇ РОБОТИ № 1: БАЗА ЗНАНЬ ТА НЕЧІТКЕ ВИВЕДЕННЯ
@@ -389,7 +392,11 @@ class EvaluationRequest(BaseModel):
 
 @app.post("/api/evaluate")
 def evaluate_model(req: EvaluationRequest):
-    sim = build_fuzzy_engine()
+    try:
+        sim = build_fuzzy_engine()
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Помилка ініціалізації нечіткої системи")
 
     sim.input['x1_complexity'] = req.x1_complexity
     sim.input['x2_latency'] = req.x2_latency
@@ -426,6 +433,13 @@ def evaluate_model(req: EvaluationRequest):
         req.tz_text, req.domain, req.x1_complexity, req.x2_latency, req.x5_robustness, req.x10_multimodal
     )
 
+    nn_type_hints = recommend_neural_network_types(
+        req.tz_text, req.domain,
+        req.x1_complexity, req.x2_latency, req.x3_memory,
+        req.x5_robustness, req.x7_generalization, req.x10_multimodal
+    )
+    arch_synthesis["recommended_nn_types"] = nn_type_hints
+
     active_arch_facts = [f["slots"]["name"] for f in WORKING_MEMORY if f["template"] == "neural_architecture"]
 
     trace = [
@@ -433,6 +447,12 @@ def evaluate_model(req: EvaluationRequest):
         arch_synthesis['rationale'],
         f"Активні еталони в робочій пам'яті ({len(active_arch_facts)} шт.): {', '.join(active_arch_facts) if active_arch_facts else 'немає (пам’ять очищена)'}."
     ]
+    if nn_type_hints:
+        top_nn = nn_type_hints[0]
+        trace.append(
+            f"Рекомендований тип НМ: {top_nn['type']} (відповідність {top_nn['match_percent']}%). {top_nn['reason']}"
+        )
+
     if req.x1_complexity > 70 or req.x2_latency > 70:
         trace.append(f"Високі ресурсні витрати: складність x1={req.x1_complexity}, затримка x2={req.x2_latency} знижують груповий індекс ефективності (y).")
     else:

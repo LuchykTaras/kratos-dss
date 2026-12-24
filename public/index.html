@@ -810,6 +810,15 @@
                 </section>
             </div>
 
+            <!-- ПІДКАЗКИ ТИПІВ НЕЙРОННИХ МЕРЕЖ (SNN, CNN, Transformer, RNN...) -->
+            <div class="card" id="nn-types-card" style="display: none; margin-top: 20px;">
+                <h3>Рекомендовані типи нейронних мереж для даного ТЗ</h3>
+                <p style="font-size: 0.9rem; color: #94a3b8; margin-bottom: 14px;">
+                    Топ-4 види нейромереж (спайкінгові, згорткові, трансформери, рекурентні тощо), підібрані за текстом ТЗ та параметрами x<sub>1</sub>–x<sub>10</sub>.
+                </p>
+                <div id="nn-types-container" class="nn-types-grid"></div>
+            </div>
+
             <section class="card blueprint-card">
                 <div class="blueprint-header">
                     <div>
@@ -877,8 +886,7 @@
                                 <label for="mod-id">Індекс (num_id):</label>
                                 <input type="number" id="mod-id" value="1" min="1">
                             </div>
-                            <div class
-<div class="input-group">
+                            <div class="input-group">
                                 <label for="mod-slot">Назва слоту:</label>
                                 <input type="text" id="mod-slot" value="latency_score" placeholder="latency_score">
                             </div>
