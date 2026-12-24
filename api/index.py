@@ -127,6 +127,122 @@ def api_clear_facts():
     NEXT_FACT_ID = 1
     return {"message": "Виконано (clear): робочу пам'ять повністю очищено.", "facts": WORKING_MEMORY}
 
+def recommend_neural_network_types(
+    tz_text: str, domain: str, x1: float, x2: float, x3: float, x5: float, x7: float, x10: float
+) -> List[Dict[str, Any]]:
+    text = f"{tz_text} {domain}".lower()
+
+    candidates = [
+        {
+            "type": "Спайкінгова нейронна мережа (SNN)",
+            "code": "SNN",
+            "score": 25,
+            "keywords": ["спайк", "snn", "нейроморф", "подієв", "event", "мікроконтролер", "автономн", "наднизьк", "енерго", "батаре", "dvs", "датчик", "iot", "edge", "raspberry"],
+            "best_for": "Наднизьке енергоспоживання, подієві дані (DVS-камери, сенсори) та нейроморфні чипи (Loihi, Akida).",
+            "reasons": []
+        },
+        {
+            "type": "Згорткова нейронна мережа (CNN)",
+            "code": "CNN",
+            "score": 30,
+            "keywords": ["зображ", "фото", "відео", "камер", "облич", "детекц", "сегментац", "піксел", "cv", "vision", "ocr", "креслен", "схем"],
+            "best_for": "Комп'ютерний зір, розпізнавання образів, креслень та локальних просторових ознак.",
+            "reasons": []
+        },
+        {
+            "type": "Трансформер (Transformer / Attention)",
+            "code": "Transformer",
+            "score": 25,
+            "keywords": ["текст", "nlp", "мов", "чат", "переклад", "llm", "bert", "gpt", "токен", "мультимодал", "контекст", "уваг", "vit"],
+            "best_for": "Обробка природної мови (NLP), мультимодальні задачі та довгі контекстні залежності.",
+            "reasons": []
+        },
+        {
+            "type": "Рекурентна нейронна мережа (RNN / LSTM / GRU)",
+            "code": "RNN/LSTM",
+            "score": 20,
+            "keywords": ["часові ряди", "прогноз", "послідовн", "сигнал", "аудіо", "мовл", "сенсор", "потік", "time series", "тренд"],
+            "best_for": "Послідовні дані, часові ряди, телеметрія та потокові сигнали з пам'яттю попередніх станів.",
+            "reasons": []
+        },
+        {
+            "type": "Графова нейронна мережа (GNN)",
+            "code": "GNN",
+            "score": 15,
+            "keywords": ["граф", "мереж", "маршрут", "соціальн", "молекул", "хімі", "тополог", "зв'язк", "вузл", "ребер", "рекомендац"],
+            "best_for": "Дані, представлені у вигляді графів (логістика, соцмережі, молекули, схеми зв'язків).",
+            "reasons": []
+        },
+        {
+            "type": "Автоенкодер (AE / VAE)",
+            "code": "AE/VAE",
+            "score": 15,
+            "keywords": ["аномал", "викіди", "шум", "очист", "стиснен", "кодуван", "дефект", "без вчителя", "unsupervised"],
+            "best_for": "Пошук аномалій, очищення даних від шуму та стиснення розмірності без розмітки.",
+            "reasons": []
+        },
+        {
+            "type": "Генеративно-змагальна / Дифузійна мережа (GAN / Diffusion)",
+            "code": "GAN/Diffusion",
+            "score": 10,
+            "keywords": ["генерац", "створен", "синтетич", "дизай", "зображен", "арт", "аугментац", "відновлен", "суперроздільн"],
+            "best_for": "Генерація зображень, синтетичних даних, аугментація датасетів та відновлення деталей.",
+            "reasons": []
+        },
+        {
+            "type": "Багатошаровий персептрон (MLP)",
+            "code": "MLP",
+            "score": 20,
+            "keywords": ["таблич", "excel", "csv", "регрес", "класифікац", "фінанс", "скоринг", "оцінк", "прост"],
+            "best_for": "Табличні дані, фінансовий скоринг, прості задачі класифікації та регресії.",
+            "reasons": []
+        }
+    ]
+
+    # Оцінювання за ключовими словами ТЗ та предметної області
+    for item in candidates:
+        matched = [k for k in item["keywords"] if k in text]
+        if matched:
+            item["score"] += min(45, len(matched) * 18)
+            item["reasons"].append(f"Збіг із ТЗ за ключами: {', '.join(matched[:4])}.")
+
+    # Коригування за числовими параметрами (x1..x10)
+    if x1 <= 30 and x2 <= 30 and x3 <= 35:
+        for c in candidates:
+            if c["code"] == "SNN":
+                c["score"] += 28
+                c["reasons"].append("Жорсткі обмеження на ресурси (x1, x2, x3 <= 35) роблять SNN ідеальною для енергоефективного Edge.")
+            elif c["code"] == "CNN":
+                c["score"] += 15
+                c["reasons"].append("Низька складність та затримка добре підходять для легких згорткових мереж (MobileNet/EfficientNet).")
+
+    if x10 >= 65:
+        for c in candidates:
+            if c["code"] == "Transformer":
+                c["score"] += 28
+                c["reasons"].append(f"Висока мультимодальність (x10={x10}) вимагає механізму уваги (Attention).")
+
+    if x5 >= 75 and x7 >= 75:
+        for c in candidates:
+            if c["code"] in ["CNN", "Transformer"]:
+                c["score"] += 10
+                c["reasons"].append("Високі вимоги до стійкості (x5) та узагальнення (x7).")
+
+    # Форматування, сортування і вибір топ-4 підказок
+    results = []
+    for c in candidates:
+        final_score = min(99, max(5, round(c["score"])))
+        reason_text = " ".join(c["reasons"]) if c["reasons"] else "Базова сумісність із параметрами ТЗ."
+        results.append({
+            "type": c["type"],
+            "code": c["code"],
+            "match_percent": final_score,
+            "best_for": c["best_for"],
+            "reason": reason_text
+        })
+
+    results.sort(key=lambda r: r["match_percent"], reverse=True)
+    return results[:4]
 
 # =====================================================================
 # МОДУЛЬ ДЛЯ ЛАБОРАТОРНОЇ РОБОТИ № 1: БАЗА ЗНАНЬ ТА НЕЧІТКЕ ВИВЕДЕННЯ
