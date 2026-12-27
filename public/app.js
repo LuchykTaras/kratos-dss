@@ -329,6 +329,7 @@ async function loadEngineState() {
         const res = await fetch('/api/engine/state');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         renderEngine(await res.json());
+        esfLoadLatencyReport();
     } catch (e) {
         document.getElementById('eng-logs').innerHTML = `<span style="color:#f87171;">Помилка підключення до /api/engine/state (${e.message}). Перезапустіть uvicorn.</span>`;
     }
@@ -342,6 +343,7 @@ async function engineRun() {
 async function engineReset() {
     const res = await fetch('/api/engine/reset', { method: 'POST' });
     renderEngine(await res.json());
+    esfLoadLatencyReport();
 }
 
 async function engineToggleRule(ruleId) {
@@ -377,11 +379,13 @@ async function engineAddArch() {
         body: JSON.stringify(payload),
     });
     renderEngine(await res.json());
+    esfLoadLatencyReport();
 }
 
 async function engineRetractFact(factId) {
     const res = await fetch(`/api/engine/facts/${factId}`, { method: 'DELETE' });
     renderEngine(await res.json());
+    esfLoadLatencyReport();
 }
 
 function renderEngine(state) {
@@ -532,4 +536,611 @@ function esgRender(data) {
         .join('\n');
 }
 
-document.addEventListener('DOMContentLoaded', esgLoadState);
+// ==================== МІСТ ЛР № 6 <-> KRATOS_ENGINE ====================
+async function esfLoadLatencyReport() {
+    const out = document.getElementById('esf-bridge-output');
+    if (!out) return false;
+
+    const btn = document.getElementById('esf-bridge-btn');
+    if (btn) {
+        if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Оновлення...';
+    }
+
+    try {
+        const res = await fetch('/api/engine/latency-report', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            out.textContent = `Помилка HTTP ${res.status}: ${data.detail || 'не вдалося отримати звіт'}`;
+            return false;
+        }
+        if (!data.ok) {
+            out.textContent = data.error || 'Недостатньо даних у KRATOS_ENGINE.';
+            return false;
+        }
+
+        const fmtVal = (v) => {
+            if (v === null || v === undefined) return 'недоступно (функцію видалено або метод не спрацював)';
+            return typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v);
+        };
+
+        const time = new Date().toLocaleTimeString('uk-UA');
+        const lines = [
+            `[Оновлено: ${time}]`,
+            `Архітектури (${data.architectures.length}): ${data.architectures.join(', ')}`,
+            `Затримки (мс): [${data.latencies_ms.join(', ')}]`,
+            `avg_latency_flex (перші до 3): ${fmtVal(data.avg_first_up_to_3_ms)}`,
+            `latency_spread (усі моделі): ${fmtVal(data.spread_all_ms)}`,
+            `show_latency_range("KRATOS_Cluster", min, max):\n${fmtVal(data.range_dispatch)}`
+        ];
+
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+            lines.push(`Помилки викликів:\n- ${data.errors.join('\n- ')}`);
+        }
+
+        out.textContent = lines.join('\n');
+        return true;
+    } catch (e) {
+        out.textContent = `Помилка підключення до /api/engine/latency-report: ${e.message}`;
+        return false;
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = btn.dataset.origText;
+        }
+    }
+}
+
+// ==================== ФУНКЦІЇ ТА РОДОВІ МЕТОДИ (ЛР № 6) ====================
+const esfState = {
+    deffunctions: [],
+    generics: [],
+    library: [],
+    libTimer: null,
+};
+
+function esfEsc(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function esfFormatArgs(args) {
+    return Array.isArray(args) ? args.map(a => JSON.stringify(a)).join(', ') : '';
+}
+
+function esfParseArgs(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    const parsed = JSON.parse(`[${trimmed}]`);
+    if (!Array.isArray(parsed)) {
+        throw new Error('Очікується список аргументів у JSON-стилі через кому.');
+    }
+    return parsed;
+}
+
+function esfRefreshBridge() {
+    if (typeof esfLoadLatencyReport === 'function') {
+        esfLoadLatencyReport();
+    }
+}
+
+function esfSetOutputHtml(html) {
+    const out = document.getElementById('esf-output');
+    if (out) out.innerHTML = html;
+}
+
+function esfSetOutputText(text, color = '#38bdf8') {
+    esfSetOutputHtml(`<span style="color:${color};">${esfEsc(text)}</span>`);
+}
+
+function esfRenderCallResult(data) {
+    if (!data.ok) {
+        const lines = [`<span style="color:#f87171;">ПОМИЛКА: ${esfEsc(data.error || 'невідома помилка')}</span>`];
+        if (Array.isArray(data.trace) && data.trace.length > 0) {
+            lines.push('<span style="color:#94a3b8;">Трасування перевірки методів:</span>');
+            data.trace.forEach(t => {
+                lines.push(
+                    `<span style="color:#94a3b8;">  ✗ #${esfEsc(t.index)} ${esfEsc(t.signature)} — ${esfEsc(t.reason)}</span>`
+                );
+            });
+        }
+        esfSetOutputHtml(lines.join('\n'));
+        return;
+    }
+
+    const argsText = esfFormatArgs(data.args);
+    const resultText = typeof data.result === 'string'
+        ? JSON.stringify(data.result)
+        : JSON.stringify(data.result);
+
+    const lines = [
+        `<span style="color:#38bdf8;">[${esfEsc(data.kind)}] ${esfEsc(data.name)}(${esfEsc(argsText)})</span>`,
+        `<span style="color:#34d399;font-weight:600;">Результат: ${esfEsc(resultText)}</span>`,
+    ];
+
+    if (data.kind === 'generic') {
+        lines.push(
+            `<span style="color:#facc15;">Спрацював метод #${esfEsc(data.matched_index)}: ${esfEsc(data.matched_signature)}</span>`
+        );
+        if (Array.isArray(data.trace) && data.trace.length > 0) {
+            lines.push('<span style="color:#94a3b8;">Трасування вибору методу:</span>');
+            data.trace.forEach(t => {
+                if (t.matched) {
+                    lines.push(
+                        `<span style="color:#34d399;font-weight:600;">  ✓ #${esfEsc(t.index)} ${esfEsc(t.signature)} — ${esfEsc(t.reason)}</span>`
+                    );
+                } else {
+                    lines.push(
+                        `<span style="color:#94a3b8;opacity:0.8;">  ✗ #${esfEsc(t.index)} ${esfEsc(t.signature)} — ${esfEsc(t.reason)}</span>`
+                    );
+                }
+            });
+        }
+    }
+
+    esfSetOutputHtml(lines.join('\n'));
+}
+
+async function esfLoadAll() {
+    try {
+        const res = await fetch('/api/es-functions', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка завантаження /api/es-functions: ${data.error || res.status}`, '#f87171');
+            return false;
+        }
+        esfState.deffunctions = data.deffunctions || [];
+        esfState.generics = data.generics || [];
+        esfState.library = data.library || [];
+        esfRenderDeffunctions();
+        esfRenderGenerics();
+        esfRenderLibrary(esfState.library);
+        return true;
+    } catch (e) {
+        esfSetOutputText(`Помилка підключення до /api/es-functions: ${e.message}`, '#f87171');
+        return false;
+    }
+}
+
+function esfRenderDeffunctions() {
+    const tbody = document.getElementById('esf-deffn-tbody');
+    if (!tbody) return;
+
+    if (!esfState.deffunctions.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="padding:8px;color:#94a3b8;">Немає зареєстрованих deffunction.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = esfState.deffunctions.map((fn, idx) => `
+        <tr style="border-bottom:1px solid rgba(51,65,85,0.55);">
+            <td style="padding:6px 8px;vertical-align:top;">
+                <code style="color:#facc15;">${esfEsc(fn.name)}</code>
+                ${fn.is_builtin ? '' : '<div style="font-size:0.7rem;color:#94a3b8;">custom</div>'}
+            </td>
+            <td style="padding:6px 8px;vertical-align:top;">
+                <code style="color:#a7f3d0;">${esfEsc(fn.signature)}</code>
+                <div style="font-size:0.72rem;color:#94a3b8;margin-top:2px;">${esfEsc(fn.clips_signature)}</div>
+            </td>
+            <td style="padding:6px 8px;vertical-align:top;color:#cbd5e1;">${esfEsc(fn.description)}</td>
+            <td style="padding:6px 8px;vertical-align:top;white-space:nowrap;">
+                <button type="button" class="mini-btn" data-esf-act="test-fn" data-idx="${idx}">Тест</button>
+                <button type="button" class="mini-btn" data-esf-act="pp-fn" data-name="${esfEsc(fn.name)}">pp</button>
+                <button type="button" class="mini-btn del" data-esf-act="del-fn" data-name="${esfEsc(fn.name)}">Видалити</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function esfRenderGenerics() {
+    const container = document.getElementById('esf-generic-list');
+    if (!container) return;
+
+    if (!esfState.generics.length) {
+        container.innerHTML = '<p style="color:#94a3b8;font-size:0.84rem;padding:6px 0;">Родові функції відсутні. Додайте метод нижче або натисніть «Скинути до стартових».</p>';
+        return;
+    }
+
+    container.innerHTML = esfState.generics.map(gf => {
+        const methodRows = gf.methods.length
+            ? gf.methods.map(m => `
+                <tr style="border-bottom:1px solid rgba(51,65,85,0.55);">
+                    <td style="padding:5px 8px;color:#facc15;font-weight:700;">#${esfEsc(m.index)}</td>
+                    <td style="padding:5px 8px;"><code style="color:#a7f3d0;">${esfEsc(m.signature)}</code></td>
+                    <td style="padding:5px 8px;color:#cbd5e1;">${esfEsc(m.description || m.body_expr || '—')}</td>
+                    <td style="padding:5px 8px;white-space:nowrap;">
+                        <button type="button" class="mini-btn del" data-esf-act="del-method" data-generic="${esfEsc(gf.name)}" data-index="${esfEsc(m.index)}">undefmethod #${esfEsc(m.index)}</button>
+                    </td>
+                </tr>
+            `).join('')
+            : '<tr><td colspan="4" style="padding:6px 8px;color:#94a3b8;">Методiв ще немає.</td></tr>';
+
+        return `
+            <div style="background:rgba(15,23,42,0.75);border:1px solid #334155;border-left:3px solid #3b82f6;border-radius:8px;padding:10px;margin-bottom:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                    <div>
+                        <code style="color:#facc15;font-weight:700;font-size:0.9rem;">${esfEsc(gf.name)}</code>
+                        <span style="color:#94a3b8;font-size:0.8rem;margin-left:8px;">(${esfEsc(gf.method_count)} методів)${gf.description ? ' — ' + esfEsc(gf.description) : ''}</span>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="mini-btn" data-esf-act="pp-generic" data-name="${esfEsc(gf.name)}">pp</button>
+                        <button type="button" class="mini-btn del" data-esf-act="del-generic" data-name="${esfEsc(gf.name)}">undefgeneric</button>
+                    </div>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table style="width:100%;border-collapse:collapse;font-size:0.81rem;">
+                        <thead>
+                            <tr style="border-bottom:1px solid #334155;color:#94a3b8;text-align:left;">
+                                <th style="padding:4px 8px;">Індекс</th>
+                                <th style="padding:4px 8px;">Сигнатура</th>
+                                <th style="padding:4px 8px;">Опис / тіло</th>
+                                <th style="padding:4px 8px;">Дія</th>
+                            </tr>
+                        </thead>
+                        <tbody>${methodRows}</tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function esfRenderLibrary(items) {
+    const tbody = document.getElementById('esf-lib-tbody');
+    if (!tbody) return;
+    esfState.library = items;
+
+    if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="padding:8px;color:#94a3b8;">Нічого не знайдено.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = items.map((item, idx) => `
+        <tr style="border-bottom:1px solid rgba(51,65,85,0.55);">
+            <td style="padding:5px 8px;"><code style="color:#facc15;">${esfEsc(item.clips_name)}</code></td>
+            <td style="padding:5px 8px;color:#94a3b8;">${esfEsc(item.category)}</td>
+            <td style="padding:5px 8px;"><code style="color:#a7f3d0;">${esfEsc(item.signature)}</code></td>
+            <td style="padding:5px 8px;color:#cbd5e1;">${esfEsc(item.description)}</td>
+            <td style="padding:5px 8px;white-space:nowrap;">
+                <button type="button" class="mini-btn" data-esf-act="test-lib" data-idx="${idx}">Тест</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function esfFillCallForm(kind, name, args) {
+    const kindEl = document.getElementById('esf-call-kind');
+    const nameEl = document.getElementById('esf-call-name');
+    const argsEl = document.getElementById('esf-call-args');
+    if (kindEl) kindEl.value = kind;
+    if (nameEl) nameEl.value = name;
+    if (argsEl) argsEl.value = esfFormatArgs(args);
+}
+
+async function esfCall(kind, name, args) {
+    esfFillCallForm(kind, name, args);
+    try {
+        const res = await fetch('/api/es-functions/call', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind, name, args }),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        esfRenderCallResult(data);
+    } catch (e) {
+        esfSetOutputText(`Помилка виклику /api/es-functions/call: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfPrettyPrint(kind, name) {
+    const ppBox = document.getElementById('esf-pp-box');
+    try {
+        const res = await fetch(`/api/es-functions/pp/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка pp: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        const parts = [];
+        if (data.python_source) parts.push(`# Python (ppdeffunction)\n${data.python_source}`);
+        if (data.clips_source) parts.push(`; CLIPS-аналог\n${data.clips_source}`);
+        if (ppBox) {
+            ppBox.textContent = parts.join('\n\n');
+            ppBox.hidden = false;
+            ppBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+    } catch (e) {
+        esfSetOutputText(`Помилка pp: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfAddDeffunction() {
+    const name = document.getElementById('esf-newfn-name').value.trim();
+    const paramsRaw = document.getElementById('esf-newfn-params').value;
+    const restRaw = document.getElementById('esf-newfn-rest').value.trim();
+    const expr = document.getElementById('esf-newfn-expr').value.trim();
+
+    if (!name || !expr) {
+        esfSetOutputText('Вкажіть назву функції та Python-вираз.', '#f87171');
+        return;
+    }
+
+    const params = paramsRaw.split(',').map(s => s.trim()).filter(Boolean);
+    try {
+        const res = await fetch('/api/es-functions/deffunction', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name,
+                params,
+                rest_param: restRaw || null,
+                expr,
+            }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка створення deffunction: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        esfSetOutputText(`Збережено deffunction: ${data.deffunction.signature}`, '#34d399');
+        await esfLoadAll();
+        esfRefreshBridge();
+    } catch (e) {
+        esfSetOutputText(`Помилка мережі: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfDeleteDeffunction(name) {
+    try {
+        const res = await fetch(`/api/es-functions/deffunction/${encodeURIComponent(name)}`, {
+            method: 'DELETE',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка видалення: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        const ppBox = document.getElementById('esf-pp-box');
+        if (ppBox) ppBox.hidden = true;
+        esfSetOutputText(`Видалено deffunction '${data.deleted}'.`, '#34d399');
+        await esfLoadAll();
+        esfRefreshBridge();
+    } catch (e) {
+        esfSetOutputText(`Помилка мережі: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfAddMethod() {
+    const generic_name = document.getElementById('esf-m-generic').value.trim();
+    const indexRaw = document.getElementById('esf-m-index').value.trim();
+    const replace = document.getElementById('esf-m-replace').checked;
+    const param_names = document.getElementById('esf-m-names').value.split(',').map(s => s.trim()).filter(Boolean);
+    const param_types = document.getElementById('esf-m-types').value.split(',').map(s => s.trim()).filter(Boolean);
+    const queryRaw = document.getElementById('esf-m-query').value.trim();
+    const body_expr = document.getElementById('esf-m-body').value.trim();
+
+    if (!generic_name || !body_expr) {
+        esfSetOutputText('Вкажіть назву родової функції та тіло методу.', '#f87171');
+        return;
+    }
+    if (param_names.length !== param_types.length) {
+        esfSetOutputText('Кількість імен і типів параметрів має збігатися.', '#f87171');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/es-functions/method', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                generic_name,
+                index: indexRaw ? parseInt(indexRaw, 10) : null,
+                replace,
+                param_names,
+                param_types,
+                query_expr: queryRaw || null,
+                body_expr,
+            }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка defmethod: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        esfSetOutputText(`Додано метод #${data.added_index} у '${generic_name}' (replace=${replace}).`, '#34d399');
+        await esfLoadAll();
+        esfRefreshBridge();
+    } catch (e) {
+        esfSetOutputText(`Помилка мережі: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfDeleteMethod(genericName, index) {
+    try {
+        const res = await fetch(
+            `/api/es-functions/generic/${encodeURIComponent(genericName)}/method/${encodeURIComponent(index)}`,
+            { method: 'DELETE' }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка undefmethod: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        esfSetOutputText(`Видалено метод #${data.removed_index} із '${genericName}'.`, '#34d399');
+        await esfLoadAll();
+        esfRefreshBridge();
+    } catch (e) {
+        esfSetOutputText(`Помилка мережі: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfDeleteGeneric(genericName) {
+    try {
+        const res = await fetch(`/api/es-functions/generic/${encodeURIComponent(genericName)}`, {
+            method: 'DELETE',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка undefgeneric: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        const ppBox = document.getElementById('esf-pp-box');
+        if (ppBox) ppBox.hidden = true;
+        esfSetOutputText(
+            `Видалено '${data.deleted_generic}' разом із ${data.removed_methods} методом(ами).`,
+            '#34d399'
+        );
+        await esfLoadAll();
+        esfRefreshBridge();
+    } catch (e) {
+        esfSetOutputText(`Помилка мережі: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfSearchLibrary() {
+    const q = document.getElementById('esf-lib-q').value.trim();
+    const category = document.getElementById('esf-lib-cat').value;
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (category) params.set('category', category);
+
+    try {
+        const res = await fetch(`/api/es-functions/library?${params.toString()}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return;
+        esfRenderLibrary(data.items || []);
+    } catch (e) {
+        esfSetOutputText(`Помилка пошуку в бібліотеці: ${e.message}`, '#f87171');
+    }
+}
+
+async function esfReset() {
+    try {
+        const res = await fetch('/api/es-functions/reset', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            esfSetOutputText(`Помилка скидання: ${data.error || res.status}`, '#f87171');
+            return;
+        }
+        const ppBox = document.getElementById('esf-pp-box');
+        if (ppBox) ppBox.hidden = true;
+        esfSetOutputText(data.message || 'Стартові функції відновлено.', '#34d399');
+        await esfLoadAll();
+        esfRefreshBridge();
+    } catch (e) {
+        esfSetOutputText(`Помилка мережі: ${e.message}`, '#f87171');
+    }
+}
+
+function esfInit() {
+    const panel = document.getElementById('esf-panel');
+    if (!panel) return;
+
+    const refreshBtn = document.getElementById('esf-refresh-btn');
+    refreshBtn?.addEventListener('click', async () => {
+        if (!refreshBtn.dataset.origText) refreshBtn.dataset.origText = refreshBtn.textContent;
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = 'Оновлення...';
+        try {
+            const [okAll, okBridge] = await Promise.all([
+                esfLoadAll(),
+                typeof esfLoadLatencyReport === 'function' ? esfLoadLatencyReport() : Promise.resolve(true),
+            ]);
+            if (okAll && okBridge) {
+                const time = new Date().toLocaleTimeString('uk-UA');
+                esfSetOutputText(
+                    `Оновлено (${time}): deffunction — ${esfState.deffunctions.length}, defgeneric — ${esfState.generics.length}, бібліотека — ${esfState.library.length}.`,
+                    '#34d399'
+                );
+            } else if (okAll && !okBridge) {
+                esfSetOutputText('Функції оновлено, але не вдалося оновити звіт KRATOS_ENGINE.', '#facc15');
+            }
+        } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = refreshBtn.dataset.origText;
+        }
+    });
+
+    const bridgeBtn = document.getElementById('esf-bridge-btn');
+    if (bridgeBtn && !bridgeBtn.hasAttribute('onclick')) {
+        bridgeBtn.addEventListener('click', () => esfLoadLatencyReport());
+    }
+
+    document.getElementById('esf-reset-btn')?.addEventListener('click', esfReset);
+
+    // Швидкі кнопки викликів
+    panel.querySelectorAll('button[data-kind][data-name][data-args]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            try {
+                const args = JSON.parse(btn.dataset.args);
+                esfCall(btn.dataset.kind, btn.dataset.name, args);
+            } catch (e) {
+                esfSetOutputText(`Некоректні data-args: ${e.message}`, '#f87171');
+            }
+        });
+    });
+
+    // Ручний виклик
+    document.getElementById('esf-call-btn')?.addEventListener('click', () => {
+        const kind = document.getElementById('esf-call-kind').value;
+        const name = document.getElementById('esf-call-name').value.trim();
+        const rawArgs = document.getElementById('esf-call-args').value;
+        if (!name) {
+            esfSetOutputText('Вкажіть назву функції.', '#f87171');
+            return;
+        }
+        try {
+            const args = esfParseArgs(rawArgs);
+            esfCall(kind, name, args);
+        } catch (e) {
+            esfSetOutputText(`Помилка розбору аргументів (пишіть через кому без зовнішніх []): ${e.message}`, '#f87171');
+        }
+    });
+
+    // Створення deffunction та defmethod
+    document.getElementById('esf-newfn-btn')?.addEventListener('click', esfAddDeffunction);
+    document.getElementById('esf-m-btn')?.addEventListener('click', esfAddMethod);
+
+    // Пошук у бібліотеці з debounce
+    document.getElementById('esf-lib-q')?.addEventListener('input', () => {
+        clearTimeout(esfState.libTimer);
+        esfState.libTimer = setTimeout(esfSearchLibrary, 180);
+    });
+    document.getElementById('esf-lib-cat')?.addEventListener('change', esfSearchLibrary);
+
+    // Делегована обробка кнопок у таблицях (працює з назвами на кшталт str-cat, nth$)
+    panel.addEventListener('click', ev => {
+        const btn = ev.target.closest('button[data-esf-act]');
+        if (!btn) return;
+        const act = btn.dataset.esfAct;
+        if (act === 'test-fn') {
+            const fn = esfState.deffunctions[Number(btn.dataset.idx)];
+            if (fn) esfCall('deffunction', fn.name, fn.example_args || []);
+        } else if (act === 'pp-fn') {
+            esfPrettyPrint('deffunction', btn.dataset.name);
+        } else if (act === 'del-fn') {
+            esfDeleteDeffunction(btn.dataset.name);
+        } else if (act === 'pp-generic') {
+            esfPrettyPrint('generic', btn.dataset.name);
+        } else if (act === 'del-generic') {
+            esfDeleteGeneric(btn.dataset.name);
+        } else if (act === 'del-method') {
+            esfDeleteMethod(btn.dataset.generic, Number(btn.dataset.index));
+        } else if (act === 'test-lib') {
+            const item = esfState.library[Number(btn.dataset.idx)];
+            if (item) esfCall('library', item.clips_name, item.example_args || []);
+        }
+    });
+
+    esfLoadAll();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    esgLoadState();
+    esfInit();
+    esfRefreshBridge();
+});

@@ -8,6 +8,13 @@ from skfuzzy import control as ctrl
 
 app = FastAPI(title="Neuro-Fuzzy Architecture DSS (Labs 1 & 2)")
 
+try:
+    from api.es_functions import router as es_functions_router
+except ImportError:
+    from es_functions import router as es_functions_router
+
+app.include_router(es_functions_router)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -700,6 +707,59 @@ except ImportError:
     from es_globals import router as es_globals_router
 
 app.include_router(es_globals_router)
+
+
+@app.get("/api/engine/latency-report")
+def engine_latency_report() -> Dict[str, Any]:
+    try:
+        from .es_functions import store as esf_store
+    except ImportError:
+        from es_functions import store as esf_store
+
+    archs = [f.data for f in KRATOS_ENGINE.facts.values() if f.kind == "Architecture"]
+    lats = [a["latency_ms"] for a in archs]
+    if len(lats) < 2:
+        return {"ok": False, "error": "У KRATOS_ENGINE потрібно щонайменше 2 архітектури"}
+
+    avg_fn = esf_store.deffunctions.get("avg_latency_flex")
+    spread_fn = esf_store.deffunctions.get("latency_spread")
+    range_gf = esf_store.generics.get("show_latency_range")
+
+    sample_args = lats[:3]  # avg_latency_flex приймає 2 або 3 значення
+    avg_val = None
+    spread_val = None
+    range_val = None
+    errors: List[str] = []
+
+    if avg_fn:
+        try:
+            raw_avg = avg_fn.call(sample_args)
+            avg_val = round(raw_avg, 2) if isinstance(raw_avg, (int, float)) else raw_avg
+        except Exception as exc:
+            errors.append(f"avg_latency_flex: {exc}")
+
+    if spread_fn:
+        try:
+            spread_val = spread_fn.call(lats)
+        except Exception as exc:
+            errors.append(f"latency_spread: {exc}")
+
+    if range_gf:
+        try:
+            range_val = range_gf.call(["KRATOS_Cluster", min(lats), max(lats)])
+        except Exception as exc:
+            errors.append(f"show_latency_range: {exc}")
+
+    return {
+        "ok": True,
+        "architectures": [a["name"] for a in archs],
+        "latencies_ms": lats,
+        "avg_first_up_to_3_ms": avg_val,
+        "spread_all_ms": spread_val,
+        "range_dispatch": range_val,
+        "errors": errors,
+    }
+
 
 import os
 from fastapi.staticfiles import StaticFiles
