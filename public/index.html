@@ -927,8 +927,151 @@
                 </section>
             </div>
         </div>
+<<<<<<< HEAD
     </div>
 
     <script src="app.js?v=2"></script>
+=======
+
+        <!-- ==================== ЧАСТИНА 4 (PYTHON RULE ENGINE & TMS) ==================== -->
+        <div id="part-4-section" class="part2-section" style="display: none;">
+            <div class="part2-banner">
+                <div class="part2-title-group">
+                    <span class="part2-pill">Частина 4 · Python Engine</span>
+                    <h2 style="font-size: 1.3rem; color: #f8fafc;">Продукційне виведення та підтримка істинності (TMS)</h2>
+                </div>
+                <span id="eng-facts-badge" class="badge">Активних фактів: 7</span>
+            </div>
+
+            <div class="grid">
+                <!-- Ліва колонка: Параметри ТЗ, додавання моделі, журнал TMS -->
+                <section class="card">
+                    <h2>Керування виведенням та сценаріями</h2>
+                    <p class="hint-text">Реалізація умовних елементів <code>test</code>, <code>and/or/not</code>, <code>exists</code>, <code>forall</code> та <code>logical</code> на Python для підбору і сертифікації нейромереж.</p>
+
+                    <div class="action-toolbar">
+                        <button class="tool-btn primary" onclick="engineRun()">▶ Запустити виведення (Run Inference)</button>
+                        <button class="tool-btn" onclick="engineReset()">↺ Скинути базу фактів</button>
+                    </div>
+
+                    <div class="sub-box">
+                        <h3>1. Параметри ТЗ (перевірка Truth Maintenance)</h3>
+                        <div class="row-inputs-3">
+                            <div class="input-group">
+                                <label for="eng-sla-lat">Max Latency (мс):</label>
+                                <input id="eng-sla-lat" type="number" value="25" min="1">
+                            </div>
+                            <div class="input-group">
+                                <label for="eng-sla-ram">Max RAM (МБ):</label>
+                                <input id="eng-sla-ram" type="number" value="2048" min="128">
+                            </div>
+                            <div class="input-group">
+                                <label for="eng-sla-acc">Min Acc (%):</label>
+                                <input id="eng-sla-acc" type="number" step="0.5" value="76" min="1" max="100">
+                            </div>
+                        </div>
+                        <button class="secondary-btn" onclick="engineUpdateSLA()">Оновити вимоги ТЗ (перерахувати TMS)</button>
+                    </div>
+
+                    <div class="sub-box">
+                        <h3>2. Додати модель у робочу пам'ять</h3>
+                        <div class="slots-grid">
+                            <div class="input-group" style="margin-bottom: 4px;">
+                                <label for="eng-arch-name">Назва архітектури:</label>
+                                <input id="eng-arch-name" type="text" value="EfficientNet-B0">
+                            </div>
+                            <div class="input-group" style="margin-bottom: 4px;">
+                                <label for="eng-arch-lat">Latency (мс):</label>
+                                <input id="eng-arch-lat" type="number" value="18">
+                            </div>
+                            <div class="input-group" style="margin-bottom: 4px;">
+                                <label for="eng-arch-ram">RAM (МБ):</label>
+                                <input id="eng-arch-ram" type="number" value="480">
+                            </div>
+                            <div class="input-group" style="margin-bottom: 4px;">
+                                <label for="eng-arch-acc">Accuracy (%):</label>
+                                <input id="eng-arch-acc" type="number" step="0.5" value="79.5">
+                            </div>
+                        </div>
+                        <button class="primary-btn" onclick="engineAddArch()">Додати архітектуру в пул кандидатів</button>
+                    </div>
+
+                    <div class="sub-box" style="margin-bottom: 0;">
+                        <h3>3. Журнал логічного виведення та TMS</h3>
+                        <div id="eng-logs" class="clips-log">Очікування завантаження стану Python Rule Engine...</div>
+                    </div>
+                </section>
+
+                <!-- Права колонка: База Python-правил та активна робоча пам'ять -->
+                <section class="card">
+                    <h2>База продукційних правил (Conditional Elements)</h2>
+                    <p class="hint-text">Правила із використанням <code>test</code>, <code>and/or/not</code>, <code>exists</code>, <code>forall</code> та <code>logical</code>:</p>
+                    <div id="eng-rules-list" class="rules-stack"></div>
+
+                    <h2>Активні факти робочої пам'яті (Default та Logical TMS)</h2>
+                    <p class="hint-text">Похідні сертифікати з підтримкою <code>logical</code> відкликаються автоматично при видаленні передумов:</p>
+                    <div id="eng-facts-grid" class="facts-visual-grid"></div>
+                </section>
+            </div>
+        </div>
+
+        <!-- ==================== ГЛОБАЛЬНІ ЗМІННІ ЕС (defglobal) ==================== -->
+        <section id="esg-panel" class="card" style="margin-top: 20px;">
+            <h2 style="margin-bottom: 6px; color: #38bdf8;">Глобальні змінні ЕС (defglobal), вирішення конфліктів та пам'ять станів</h2>
+            <p class="hint-text">Ізольований модуль керування процесом висновку — не змінює існуючі правила та робочу пам'ять KRATOS.</p>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px;">
+                <div class="input-group" style="margin-bottom: 0;">
+                    <label for="esg-strategy">?*conflict_strategy*</label>
+                    <select id="esg-strategy" onchange="esgSetGlobal('?*conflict_strategy*', this.value)">
+                        <option value="lex">lex</option>
+                        <option value="mea">mea</option>
+                        <option value="depth">depth</option>
+                        <option value="breadth">breadth</option>
+                        <option value="simplicity">simplicity</option>
+                        <option value="complexity">complexity</option>
+                        <option value="random">random</option>
+                    </select>
+                </div>
+
+                <div class="input-group" style="margin-bottom: 0;">
+                    <label for="esg-direction">?*inference_direction*</label>
+                    <select id="esg-direction" onchange="esgSetGlobal('?*inference_direction*', this.value)">
+                        <option value="forward">forward (прямий)</option>
+                        <option value="backward">backward (зворотний)</option>
+                        <option value="cyclic">cyclic (циклічний)</option>
+                    </select>
+                </div>
+
+                <div class="input-group" style="margin-bottom: 0;">
+                    <label for="esg-explanation-mode">?*explanation_mode*</label>
+                    <select id="esg-explanation-mode" onchange="esgSetGlobal('?*explanation_mode*', this.value)">
+                        <option value="user">user (проста мова)</option>
+                        <option value="expert">expert (терміни CLIPS)</option>
+                    </select>
+                </div>
+
+                <div class="slider-group" style="margin-bottom: 0;">
+                    <label for="esg-cf">?*cf_threshold*: <span id="esg-cf-label">0.60</span></label>
+                    <input id="esg-cf" type="range" min="0" max="1" step="0.05" value="0.60"
+                           oninput="document.getElementById('esg-cf-label').textContent = Number(this.value).toFixed(2)"
+                           onchange="esgSetGlobal('?*cf_threshold*', parseFloat(this.value))"
+                           style="margin-top: 8px;">
+                </div>
+            </div>
+
+            <div class="action-toolbar">
+                <button type="button" class="tool-btn primary" onclick="esgResolve()">Вирішити конфліктну множину</button>
+                <button type="button" class="tool-btn" onclick="esgReset(false)">Скинути defglobal (зберегти пам'ять станів)</button>
+                <button type="button" class="tool-btn danger" onclick="esgReset(true)">Повне скидання + пам'ять станів</button>
+            </div>
+
+            <div id="esg-counters" style="font-size: 0.82rem; color: #cbd5e1; margin-bottom: 10px;"></div>
+            <pre id="esg-output" class="clips-log" style="white-space: pre-wrap; margin: 0;">Пам'ять станів порожня. Натисніть «Вирішити конфліктну множину».</pre>
+        </section>
+    </div>
+
+    <script src="app.js?v=5"></script>
+>>>>>>> 318362f (Add es_globals module and update dependencies)
 </body>
 </html>

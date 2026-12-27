@@ -485,7 +485,372 @@ def evaluate_model(req: EvaluationRequest):
     }
 
 
+<<<<<<< HEAD
 # Підключення фронтенду для локального запуску
 public_dir = os.path.join(os.path.dirname(__file__), "..", "public")
 if os.path.isdir(public_dir):
     app.mount("/", StaticFiles(directory=public_dir, html=True), name="public")
+=======
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional
+
+
+# ==================== ЧАСТИНА 4: PYTHON RULE ENGINE & TMS (KRATOS) ====================
+
+@dataclass
+class Fact:
+    id: int
+    kind: str  # "Architecture" | "HardwareNode" | "SLARequirement" | "DerivedFact"
+    data: Dict[str, Any]
+    support: str = "default"  # "default" (безумовний) | "logical" (логічна підтримка TMS)
+    premises: List[int] = field(default_factory=list)
+    created_by: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "data": self.data,
+            "support": self.support,
+            "premises": self.premises,
+            "created_by": self.created_by,
+        }
+
+
+@dataclass
+class ProductionRule:
+    id: str
+    name: str
+    ce_badge: str
+    title: str
+    description: str
+    python_expr: str
+    enabled: bool = True
+
+
+class KratosInferenceEngine:
+    def __init__(self) -> None:
+        self.facts: Dict[int, Fact] = {}
+        self.next_id: int = 1
+        self.logs: List[Dict[str, str]] = []
+        self.last_activations: Dict[str, List[str]] = {}
+        self.rules: Dict[str, ProductionRule] = {
+            "pareto_test": ProductionRule(
+                id="pareto_test",
+                name="ParetoDominanceFilter",
+                ce_badge="TEST (a1.lat < a2.lat and a1.acc >= a2.acc)",
+                title="Пошук домінування за Парето",
+                description="Порівнює пари архітектур у пам'яті та виявляє моделі, які одночасно швидші й точніші за конкурентів.",
+                python_expr="[(a1.name, a2.name) for a1 in archs for a2 in archs if a1.latency < a2.latency and a1.accuracy >= a2.accuracy]",
+            ),
+            "readiness_and_or_not": ProductionRule(
+                id="readiness_and_or_not",
+                name="ProductionReadinessGate",
+                ce_badge="AND / OR / NOT",
+                title="Шлюз допуску до продакшену",
+                description="Модель допускається, якщо (підтримує INT8 АБО має затримку <= 20 мс) І точність >= ТЗ І НЕ перевищує ліміт RAM.",
+                python_expr="(arch.int8 or arch.latency <= 20) and (arch.accuracy >= sla.min_acc) and not (arch.ram_mb > sla.max_ram)",
+            ),
+            "baseline_exists": ProductionRule(
+                id="baseline_exists",
+                name="EdgeFallbackGuarantee",
+                ce_badge="EXISTS -> any()",
+                title="Гарантія наявності резервної Edge-моделі",
+                description="Спрацьовує рівно один раз, якщо в базі існує хоча б одна легка модель (latency <= 20 мс) для аварійного фолбеку.",
+                python_expr="any(a.latency <= 20 and a.ram_mb <= 512 for a in archs)  # еквівалент not(not(P))",
+            ),
+            "cluster_forall": ProductionRule(
+                id="cluster_forall",
+                name="ClusterPrecisionAudit",
+                ce_badge="FORALL -> all()",
+                title="Аудит сумісності всіх Edge-вузлів",
+                description="Перевіряє, що ДЛЯ ВСІХ апаратних вузлів кластера рівня Edge доступна підтримка квантування INT8.",
+                python_expr="all('INT8' in hw.precisions for hw in edge_nodes)  # еквівалент not any(P and not Q)",
+            ),
+            "logical_cert": ProductionRule(
+                id="logical_cert",
+                name="LogicalDeploymentCert",
+                ce_badge="LOGICAL (Truth Maintenance)",
+                title="Логічна сертифікація розгортання (TMS)",
+                description="Створює похідний сертифікат розгортання. Автоматично відкликає його при зміні ТЗ або видаленні вузла/моделі.",
+                python_expr="assert_logical(DeploymentCert(arch, hw), premises=[arch.id, hw.id, sla.id])",
+            ),
+        }
+        self.reset()
+
+    def log(self, level: str, message: str) -> None:
+        self.logs.append({"level": level, "message": message})
+
+    def assert_fact(
+        self,
+        kind: str,
+        data: Dict[str, Any],
+        support: str = "default",
+        premises: Optional[List[int]] = None,
+        created_by: Optional[str] = None,
+    ) -> Fact:
+        fact = Fact(
+            id=self.next_id,
+            kind=kind,
+            data=data,
+            support=support,
+            premises=premises or [],
+            created_by=created_by,
+        )
+        self.facts[fact.id] = fact
+        self.next_id += 1
+        return fact
+
+    def reset(self) -> None:
+        self.facts.clear()
+        self.next_id = 1
+        self.logs.clear()
+        self.last_activations.clear()
+
+        # Початкові факти предметної області KRATOS
+        self.assert_fact("SLARequirement", {"name": "Edge_Vision_SLA", "max_latency_ms": 25, "max_ram_mb": 2048, "min_accuracy": 76.0})
+        self.assert_fact("Architecture", {"name": "MobileNetV3-Small", "latency_ms": 14, "ram_mb": 320, "accuracy": 78.5, "int8": True})
+        self.assert_fact("Architecture", {"name": "YOLOv8n", "latency_ms": 22, "ram_mb": 640, "accuracy": 82.0, "int8": True})
+        self.assert_fact("Architecture", {"name": "ResNet-50", "latency_ms": 48, "ram_mb": 1800, "accuracy": 81.0, "int8": False})
+        self.assert_fact("Architecture", {"name": "CLIP-ViT-B/32", "latency_ms": 75, "ram_mb": 3400, "accuracy": 91.0, "int8": True})
+        self.assert_fact("HardwareNode", {"platform": "Raspberry_Pi_4", "tier": "Edge", "ram_mb": 4096, "precisions": ["FP32", "INT8"]})
+        self.assert_fact("HardwareNode", {"platform": "Jetson_Orin_Nano", "tier": "Edge", "ram_mb": 8192, "precisions": ["FP32", "FP16", "INT8"]})
+
+        self.log("info", "Ініціалізовано робочу пам'ять KRATOS (7 базових фактів: ТЗ, 4 архітектури, 2 Edge-вузли).")
+
+    def propagate_truth_maintenance(self) -> None:
+        """
+        Механізм Truth Maintenance (TMS):
+        1. Перевіряє, чи всі батьківські факти (premises) ще існують у пам'яті.
+        2. Перевіряє, чи умови logical-правила досі виконуються після модифікації слотів.
+        """
+        active_ids = set(self.facts.keys())
+        sla_facts = [f for f in self.facts.values() if f.kind == "SLARequirement"]
+        sla = sla_facts[0] if sla_facts else None
+
+        to_revoke: List[int] = []
+        for fid, fact in self.facts.items():
+            if fact.support != "logical":
+                continue
+            # Перевірка цілісності посилань на батьківські факти
+            if not all(pid in active_ids for pid in fact.premises):
+                to_revoke.append(fid)
+                continue
+            # Перевірка актуальності умов ТЗ
+            if fact.created_by == "LogicalDeploymentCert" and sla:
+                arch = self.facts.get(fact.premises[0])
+                hw = self.facts.get(fact.premises[1])
+                if not arch or not hw:
+                    to_revoke.append(fid)
+                elif (
+                    arch.data["latency_ms"] > sla.data["max_latency_ms"]
+                    or arch.data["ram_mb"] > min(sla.data["max_ram_mb"], hw.data["ram_mb"])
+                    or arch.data["accuracy"] < sla.data["min_accuracy"]
+                ):
+                    to_revoke.append(fid)
+
+        for fid in to_revoke:
+            revoked = self.facts.pop(fid)
+            self.log(
+                "tms",
+                f"TMS AUTO-RETRACT: Відкликано логічний факт f-{fid} ({revoked.data.get('summary')}) через порушення передумов {revoked.premises}.",
+            )
+
+    def retract_fact(self, fact_id: int) -> None:
+        if fact_id in self.facts:
+            removed = self.facts.pop(fact_id)
+            self.log("warn", f"Вилучено факт f-{fact_id} ({removed.kind}).")
+            self.propagate_truth_maintenance()
+
+    def update_sla(self, max_latency_ms: int, max_ram_mb: int, min_accuracy: float) -> None:
+        for fact in self.facts.values():
+            if fact.kind == "SLARequirement":
+                fact.data["max_latency_ms"] = max_latency_ms
+                fact.data["max_ram_mb"] = max_ram_mb
+                fact.data["min_accuracy"] = min_accuracy
+                self.log(
+                    "info",
+                    f"Оновлено факт ТЗ f-{fact.id}: latency <= {max_latency_ms} мс, RAM <= {max_ram_mb} МБ, accuracy >= {min_accuracy}%.",
+                )
+        self.propagate_truth_maintenance()
+
+    def run_inference(self) -> None:
+        self.propagate_truth_maintenance()
+        self.last_activations = {rid: [] for rid in self.rules}
+
+        archs = [f for f in self.facts.values() if f.kind == "Architecture"]
+        hws = [f for f in self.facts.values() if f.kind == "HardwareNode"]
+        slas = [f for f in self.facts.values() if f.kind == "SLARequirement"]
+        sla = slas[0] if slas else None
+
+        # 1. TEST: порівняння пар архітектур
+        if self.rules["pareto_test"].enabled:
+            for a1 in archs:
+                for a2 in archs:
+                    if a1.id != a2.id and a1.data["latency_ms"] < a2.data["latency_ms"] and a1.data["accuracy"] >= a2.data["accuracy"]:
+                        msg = f"{a1.data['name']} ({a1.data['latency_ms']}мс, {a1.data['accuracy']}%) домінує над {a2.data['name']} ({a2.data['latency_ms']}мс, {a2.data['accuracy']}%)"
+                        self.last_activations["pareto_test"].append(msg)
+                        self.log("rule", f"[TEST] {msg}")
+
+        # 2. AND / OR / NOT: шлюз готовності до продакшену
+        if self.rules["readiness_and_or_not"].enabled and sla:
+            for a in archs:
+                cond_or = a.data["int8"] or (a.data["latency_ms"] <= 20)
+                cond_and = a.data["accuracy"] >= sla.data["min_accuracy"]
+                cond_not = not (a.data["ram_mb"] > sla.data["max_ram_mb"] or a.data["latency_ms"] > sla.data["max_latency_ms"])
+                if cond_or and cond_and and cond_not:
+                    msg = f"Модель {a.data['name']} пройшла Production Gate (RAM {a.data['ram_mb']} МБ, {a.data['latency_ms']} мс)"
+                    self.last_activations["readiness_and_or_not"].append(msg)
+                    self.log("rule", f"[AND/OR/NOT] {msg}")
+
+        # 3. EXISTS: одноразова активація за наявності хоча б однієї фолбек-моделі
+        if self.rules["baseline_exists"].enabled:
+            if any(a.data["latency_ms"] <= 20 and a.data["ram_mb"] <= 512 for a in archs):
+                msg = "Активовано Safe Edge Fallback (знайдено хоча б одну модель <= 20 мс та <= 512 МБ — спрацювало 1 раз)"
+                self.last_activations["baseline_exists"].append(msg)
+                self.log("rule", f"[EXISTS] {msg}")
+
+        # 4. FORALL: перевірка всіх вузлів кластера
+        if self.rules["cluster_forall"].enabled:
+            edge_nodes = [h for h in hws if h.data.get("tier") == "Edge"]
+            if edge_nodes and all("INT8" in h.data.get("precisions", []) for h in edge_nodes):
+                msg = f"Підтверджено сумісність INT8 для ВСІХ {len(edge_nodes)} Edge-вузлів кластера"
+                self.last_activations["cluster_forall"].append(msg)
+                self.log("rule", f"[FORALL] {msg}")
+            else:
+                self.log("warn", "[FORALL] Аудит не пройдено: не всі Edge-вузли підтримують INT8.")
+
+        # 5. LOGICAL (TMS): генерація логічно залежних сертифікатів
+        if self.rules["logical_cert"].enabled and sla:
+            for a in archs:
+                for h in hws:
+                    fits = (
+                        a.data["latency_ms"] <= sla.data["max_latency_ms"]
+                        and a.data["ram_mb"] <= min(sla.data["max_ram_mb"], h.data["ram_mb"])
+                        and a.data["accuracy"] >= sla.data["min_accuracy"]
+                    )
+                    if fits:
+                        premises = [a.id, h.id, sla.id]
+                        exists_already = any(
+                            f.support == "logical" and f.premises == premises for f in self.facts.values()
+                        )
+                        if not exists_already:
+                            summary = f"Cert: {a.data['name']} -> {h.data['platform']}"
+                            new_f = self.assert_fact(
+                                kind="DerivedFact",
+                                data={"summary": summary, "model": a.data["name"], "platform": h.data["platform"]},
+                                support="logical",
+                                premises=premises,
+                                created_by="LogicalDeploymentCert",
+                            )
+                            msg = f"Створено f-{new_f.id} [{summary}] з підтримкою від фактів {premises}"
+                            self.last_activations["logical_cert"].append(msg)
+                            self.log("tms", f"[LOGICAL] {msg}")
+
+    def state_dict(self) -> Dict[str, Any]:
+        return {
+            "facts": [f.to_dict() for f in self.facts.values()],
+            "rules": [
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "ce_badge": r.ce_badge,
+                    "title": r.title,
+                    "description": r.description,
+                    "python_expr": r.python_expr,
+                    "enabled": r.enabled,
+                    "activations": self.last_activations.get(r.id, []),
+                }
+                for r in self.rules.values()
+            ],
+            "logs": self.logs[-30:],
+        }
+
+
+KRATOS_ENGINE = KratosInferenceEngine()
+
+
+class SLAUpdateInput(BaseModel):
+    max_latency_ms: int
+    max_ram_mb: int
+    min_accuracy: float
+
+
+class NewArchitectureInput(BaseModel):
+    name: str
+    latency_ms: int
+    ram_mb: int
+    accuracy: float
+    int8: bool = True
+
+
+@app.get("/api/engine/state")
+def engine_get_state() -> Dict[str, Any]:
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.post("/api/engine/run")
+def engine_run() -> Dict[str, Any]:
+    KRATOS_ENGINE.run_inference()
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.post("/api/engine/reset")
+def engine_reset() -> Dict[str, Any]:
+    KRATOS_ENGINE.reset()
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.post("/api/engine/rules/{rule_id}/toggle")
+def engine_toggle_rule(rule_id: str) -> Dict[str, Any]:
+    if rule_id in KRATOS_ENGINE.rules:
+        r = KRATOS_ENGINE.rules[rule_id]
+        r.enabled = not r.enabled
+        KRATOS_ENGINE.log("info", f"Правило {r.name} {'увімкнено' if r.enabled else 'вимкнено'}.")
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.post("/api/engine/sla")
+def engine_update_sla(payload: SLAUpdateInput) -> Dict[str, Any]:
+    KRATOS_ENGINE.update_sla(payload.max_latency_ms, payload.max_ram_mb, payload.min_accuracy)
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.post("/api/engine/architecture")
+def engine_add_architecture(payload: NewArchitectureInput) -> Dict[str, Any]:
+    f = KRATOS_ENGINE.assert_fact(
+        kind="Architecture",
+        data=payload.model_dump(),
+        support="default",
+    )
+    KRATOS_ENGINE.log("info", f"Додано нову архітектуру f-{f.id}: {payload.name} ({payload.latency_ms} мс, {payload.ram_mb} МБ).")
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.delete("/api/engine/facts/{fact_id}")
+def engine_retract_fact(fact_id: int) -> Dict[str, Any]:
+    KRATOS_ENGINE.retract_fact(fact_id)
+    return KRATOS_ENGINE.state_dict()
+
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok", "service": "KRATOS API"}
+
+
+try:
+    from .es_globals import router as es_globals_router
+except ImportError:
+    from es_globals import router as es_globals_router
+
+app.include_router(es_globals_router)
+
+import os
+from fastapi.staticfiles import StaticFiles
+
+# Роздача фронтенду тільки при локальному запуску (Vercel ігнорує цей блок)
+if not os.environ.get("VERCEL"):
+    public_dir = os.path.join(os.path.dirname(__file__), "..", "public")
+    if os.path.isdir(public_dir):
+        app.mount("/", StaticFiles(directory=public_dir, html=True), name="public")
+>>>>>>> 318362f (Add es_globals module and update dependencies)
