@@ -459,3 +459,77 @@ function renderEngine(state) {
 
 renderSlotInputs();
 loadFacts();
+
+async function esgLoadState() {
+    const res = await fetch('/api/es-globals');
+    if (!res.ok) return;
+    const data = await res.json();
+    esgRender(data);
+}
+
+async function esgSetGlobal(name, value) {
+    const res = await fetch('/api/es-globals/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, value })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        document.getElementById('esg-output').textContent = `Помилка: ${data.detail || res.status}`;
+        return;
+    }
+    await esgLoadState();
+}
+
+async function esgResolve() {
+    const res = await fetch('/api/es-globals/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        document.getElementById('esg-output').textContent = `Помилка: ${data.detail || res.status}`;
+        return;
+    }
+    esgRender(data);
+}
+
+async function esgReset(includeStateMemory) {
+    const res = await fetch(`/api/es-globals/reset?include_state_memory=${includeStateMemory}`, {
+        method: 'POST'
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    esgRender(data);
+}
+
+function esgRender(data) {
+    const g = data.globals || {};
+    document.getElementById('esg-strategy').value = g['?*conflict_strategy*'] || 'lex';
+    document.getElementById('esg-direction').value = g['?*inference_direction*'] || 'forward';
+    document.getElementById('esg-explanation-mode').value = g['?*explanation_mode*'] || 'user';
+
+    const cf = Number(g['?*cf_threshold*'] ?? 0.6);
+    document.getElementById('esg-cf').value = cf;
+    document.getElementById('esg-cf-label').textContent = cf.toFixed(2);
+
+    document.getElementById('esg-counters').textContent =
+        `Циклів (?*inference_cycle_count*): ${g['?*inference_cycle_count*'] ?? 0} | ` +
+        `Вирішено конфліктів (?*total_conflicts_resolved*): ${g['?*total_conflicts_resolved*'] ?? 0} | ` +
+        `Остання стратегія: ${g['?*last_strategy_used*'] || '-'}`;
+
+    const out = document.getElementById('esg-output');
+    const memory = data.state_memory || [];
+    if (!memory.length) {
+        out.textContent = 'Пам’ять станів порожня. Натисніть «Вирішити конфліктну множину».';
+        return;
+    }
+    out.textContent = memory
+        .slice()
+        .reverse()
+        .map(m => `[Цикл ${m.cycle} | ${m.timestamp}] ${m.explanation}`)
+        .join('\n');
+}
+
+document.addEventListener('DOMContentLoaded', esgLoadState);
