@@ -1,23 +1,29 @@
-// Перемикання вкладок: приховує неактивну частину та відкриває активну вгорі
+// Перемикання вкладок (1, 2, 4)
 function focusPart(partNum) {
-    const btn1 = document.getElementById('btn-part1');
-    const btn2 = document.getElementById('btn-part2');
-    const part1 = document.getElementById('part-1-section');
-    const part2 = document.getElementById('part-2-section');
+    const tabs = [
+        { num: 1, btn: document.getElementById('btn-part1'), sec: document.getElementById('part-1-section') },
+        { num: 2, btn: document.getElementById('btn-part2'), sec: document.getElementById('part-2-section') },
+        { num: 4, btn: document.getElementById('btn-part4'), sec: document.getElementById('part-4-section') }
+    ];
 
-    if (partNum === 1) {
-        btn1.classList.add('active');
-        btn2.classList.remove('active');
-        part1.style.display = 'block';
-        part2.style.display = 'none';
-    } else {
-        btn2.classList.add('active');
-        btn1.classList.remove('active');
-        part1.style.display = 'none';
-        part2.style.display = 'block';
+    tabs.forEach(t => {
+        if (!t.btn || !t.sec) return;
+        if (t.num === partNum) {
+            t.btn.classList.add('active');
+            t.sec.style.display = 'block';
+        } else {
+            t.btn.classList.remove('active');
+            t.sec.style.display = 'none';
+        }
+    });
+
+    if (partNum === 2) {
         renderSlotInputs();
         loadFacts();
+    } else if (partNum === 4) {
+        loadEngineState();
     }
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -53,7 +59,6 @@ document.getElementById('evaluate-btn').addEventListener('click', async () => {
         if (!response.ok) throw new Error("Помилка сервера при розрахунку.");
         const data = await response.json();
         updateDashboard(data);
-        renderRecommendedNNTypes(data.architecture_synthesis?.recommended_nn_types);
     } catch (error) {
         alert("Не вдалося виконати розрахунок: " + error.message);
     } finally {
@@ -98,7 +103,7 @@ function updateDashboard(data) {
 
     let specLines = [
         `# АРХІТЕКТУРА: ${arch.recommended_architecture}`,
-        `# ЕТАЛОН ПОРІВНЯННЯ: ${arch.suggested_benchmark}`,
+        `# ЕТАЛОН ПОРІВНЯНЯ: ${arch.suggested_benchmark}`,
         `# ІНДЕКС ЕФЕКТИВНОСТІ (Sing): ${(score > 0 ? "+" : "") + score.toFixed(3)} [${data.verdict}]`,
         `# ------------------------------------------------------------------`,
         `# Шар (Layer)              | Тип блоку                      | Розмірність тензора   | Параметри`,
@@ -318,37 +323,139 @@ async function clearFacts() {
     renderFactsList(data.facts);
 }
 
+// ==================== ЛОГІКА ЧАСТИНИ 4 (PYTHON RULE ENGINE & TMS) ====================
+async function loadEngineState() {
+    try {
+        const res = await fetch('/api/engine/state');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        renderEngine(await res.json());
+    } catch (e) {
+        document.getElementById('eng-logs').innerHTML = `<span style="color:#f87171;">Помилка підключення до /api/engine/state (${e.message}). Перезапустіть uvicorn.</span>`;
+    }
+}
+
+async function engineRun() {
+    const res = await fetch('/api/engine/run', { method: 'POST' });
+    renderEngine(await res.json());
+}
+
+async function engineReset() {
+    const res = await fetch('/api/engine/reset', { method: 'POST' });
+    renderEngine(await res.json());
+}
+
+async function engineToggleRule(ruleId) {
+    const res = await fetch(`/api/engine/rules/${ruleId}/toggle`, { method: 'POST' });
+    renderEngine(await res.json());
+}
+
+async function engineUpdateSLA() {
+    const payload = {
+        max_latency_ms: parseInt(document.getElementById('eng-sla-lat').value, 10),
+        max_ram_mb: parseInt(document.getElementById('eng-sla-ram').value, 10),
+        min_accuracy: parseFloat(document.getElementById('eng-sla-acc').value),
+    };
+    const res = await fetch('/api/engine/sla', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    renderEngine(await res.json());
+}
+
+async function engineAddArch() {
+    const payload = {
+        name: document.getElementById('eng-arch-name').value.trim() || 'CustomNet',
+        latency_ms: parseInt(document.getElementById('eng-arch-lat').value, 10),
+        ram_mb: parseInt(document.getElementById('eng-arch-ram').value, 10),
+        accuracy: parseFloat(document.getElementById('eng-arch-acc').value),
+        int8: true,
+    };
+    const res = await fetch('/api/engine/architecture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    renderEngine(await res.json());
+}
+
+async function engineRetractFact(factId) {
+    const res = await fetch(`/api/engine/facts/${factId}`, { method: 'DELETE' });
+    renderEngine(await res.json());
+}
+
+function renderEngine(state) {
+    // 1. База продукційних правил
+    const rulesContainer = document.getElementById('eng-rules-list');
+    rulesContainer.innerHTML = state.rules.map(r => {
+        const firedCount = r.activations.length;
+        const firedBadge = firedCount > 0
+            ? `<span class="fired-badge active">Спрацювало: ${firedCount}</span>`
+            : `<span class="fired-badge">Очікує</span>`;
+
+        const activationsHtml = firedCount > 0
+            ? `<ul class="rule-activations">${r.activations.map(a => `<li>✓ ${a}</li>`).join('')}</ul>`
+            : '';
+
+        return `
+            <div class="rule-card ${r.enabled ? '' : 'disabled'}">
+                <div class="rule-card-header">
+                    <div class="rule-name-group">
+                        <span class="rule-name">${r.name}</span>
+                        <span class="ce-badge">${r.ce_badge}</span>
+                    </div>
+                    <div class="rule-controls">
+                        ${firedBadge}
+                        <button class="mini-btn" onclick="engineToggleRule('${r.id}')">${r.enabled ? 'Вимкнути' : 'Увімкнути'}</button>
+                    </div>
+                </div>
+                <p class="rule-desc">${r.description}</p>
+                <code class="rule-code">${r.python_expr}</code>
+                ${activationsHtml}
+            </div>
+        `;
+    }).join('');
+
+    // 2. Робоча пам'ять фактів
+    document.getElementById('eng-facts-badge').textContent = `Активних фактів: ${state.facts.length}`;
+    const factsGrid = document.getElementById('eng-facts-grid');
+    factsGrid.innerHTML = state.facts.map(f => {
+        const isLogical = f.support === 'logical';
+        const supportTag = isLogical
+            ? `<span class="fact-tpl-tag tms">logical · TMS [${f.premises.map(p => 'f-' + p).join(', ')}]</span>`
+            : `<span class="fact-tpl-tag">default · ${f.kind}</span>`;
+
+        const rowsHtml = Object.entries(f.data)
+            .map(([k, v]) => `<tr><td>${k}</td><td>${Array.isArray(v) ? v.join(', ') : v}</td></tr>`)
+            .join('');
+
+        return `
+            <div class="fact-card tpl-${f.kind} ${isLogical ? 'logical-fact' : ''}">
+                <div class="fact-card-top">
+                    <span class="fact-id-tag">f-${f.id} &lt;Fact-${f.id}&gt;</span>
+                    ${supportTag}
+                </div>
+                <table class="fact-slots-table">
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+                <div class="fact-card-actions">
+                    <button class="mini-btn del" onclick="engineRetractFact(${f.id})">retract ${f.id}</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // 3. Журнал TMS
+    const logsEl = document.getElementById('eng-logs');
+    logsEl.innerHTML = state.logs.map(entry => {
+        const color = entry.level === 'tms' ? '#34d399'
+            : entry.level === 'rule' ? '#38bdf8'
+            : entry.level === 'warn' ? '#f87171'
+            : '#94a3b8';
+        return `<div style="color:${color};">&gt; ${entry.message}</div>`;
+    }).join('');
+    logsEl.scrollTop = logsEl.scrollHeight;
+}
+
 renderSlotInputs();
 loadFacts();
-
-function renderRecommendedNNTypes(types) {
-    const card = document.getElementById("nn-types-card");
-    const container = document.getElementById("nn-types-container");
-    if (!card || !container) return;
-
-    if (!Array.isArray(types) || types.length === 0) {
-        card.style.display = "none";
-        container.innerHTML = "";
-        return;
-    }
-
-    container.innerHTML = types
-        .map(
-            (item) => `
-            <div class="nn-type-card">
-                <div class="nn-type-header">
-                    <span class="nn-type-title">${item.type}</span>
-                    <span class="nn-type-badge">${item.match_percent}%</span>
-                </div>
-                <div class="nn-type-bar-bg">
-                    <div class="nn-type-bar-fill" style="width: ${item.match_percent}%"></div>
-                </div>
-                <p class="nn-type-best"><strong>Для чого:</strong> ${item.best_for}</p>
-                <p class="nn-type-reason">${item.reason}</p>
-            </div>
-        `
-        )
-        .join("");
-
-    card.style.display = "block";
-}

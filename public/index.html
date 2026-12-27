@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>СППР: Проєктування та верифікація архітектур нейромереж</title>
+    <title>СППР KRATOS: Проєктування та верифікація архітектур нейромереж</title>
     <style>
         * {
             box-sizing: border-box;
@@ -109,14 +109,14 @@
         }
 
         .input-group {
-            margin-bottom: 14px;
+            margin-bottom: 12px;
         }
 
         .input-group label {
             display: block;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             color: #cbd5e1;
-            margin-bottom: 6px;
+            margin-bottom: 5px;
         }
 
         textarea,
@@ -128,8 +128,8 @@
             border: 1px solid #334155;
             border-radius: 8px;
             color: #f1f5f9;
-            padding: 10px 12px;
-            font-size: 0.9rem;
+            padding: 9px 12px;
+            font-size: 0.88rem;
             outline: none;
             transition: border-color 0.2s;
         }
@@ -181,11 +181,11 @@
             color: #ffffff;
             border: none;
             border-radius: 8px;
-            padding: 12px 16px;
-            font-size: 0.95rem;
+            padding: 11px 16px;
+            font-size: 0.92rem;
             font-weight: 600;
             cursor: pointer;
-            margin-top: 8px;
+            margin-top: 6px;
             transition: background 0.2s;
         }
 
@@ -205,7 +205,7 @@
             border: 1px solid #3b82f6;
             border-radius: 8px;
             padding: 10px 14px;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             font-weight: 600;
             cursor: pointer;
             transition: background 0.2s;
@@ -459,7 +459,7 @@
             margin: 4px 0;
         }
 
-        /* ЧАСТИНА 2 */
+        /* ЧАСТИНА 2 ТА ЧАСТИНА 4 */
         .part2-section {
             margin-top: 4px;
         }
@@ -477,16 +477,18 @@
             display: flex;
             align-items: center;
             gap: 12px;
+            flex-wrap: wrap;
         }
 
         .part2-pill {
             background: #2563eb;
             color: #ffffff;
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             font-weight: 700;
             padding: 5px 12px;
             border-radius: 999px;
             text-transform: uppercase;
+            letter-spacing: 0.03em;
         }
 
         .hint-text {
@@ -516,6 +518,16 @@
 
         .tool-btn:hover {
             background: #334155;
+        }
+
+        .tool-btn.primary {
+            background: #2563eb;
+            border-color: #3b82f6;
+            color: #ffffff;
+        }
+
+        .tool-btn.primary:hover {
+            background: #1d4ed8;
         }
 
         .tool-btn.danger {
@@ -553,10 +565,11 @@
             border-radius: 6px;
             padding: 10px 12px;
             font-family: Consolas, Monaco, monospace;
-            font-size: 0.8rem;
+            font-size: 0.79rem;
             color: #34d399;
-            max-height: 130px;
+            max-height: 180px;
             overflow-y: auto;
+            line-height: 1.55;
         }
 
         .stats-strip {
@@ -605,12 +618,20 @@
             border-color: #60a5fa;
         }
 
-        .fact-card.tpl-tz_requirement {
+        .fact-card.tpl-tz_requirement,
+        .fact-card.tpl-SLARequirement {
             border-left-color: #f59e0b;
         }
 
-        .fact-card.tpl-hardware_constraint {
+        .fact-card.tpl-hardware_constraint,
+        .fact-card.tpl-HardwareNode {
             border-left-color: #10b981;
+        }
+
+        .fact-card.logical-fact {
+            border-left-color: #10b981;
+            background: rgba(16, 185, 129, 0.06);
+            border-color: rgba(16, 185, 129, 0.35);
         }
 
         .fact-card-top {
@@ -619,21 +640,29 @@
             align-items: center;
             margin-bottom: 8px;
             gap: 6px;
+            flex-wrap: wrap;
         }
 
         .fact-id-tag {
             font-weight: 700;
             color: #60a5fa;
-            font-size: 0.88rem;
+            font-size: 0.86rem;
         }
 
         .fact-tpl-tag {
-            font-size: 0.72rem;
+            font-size: 0.71rem;
             background: #131c31;
             color: #cbd5e1;
             padding: 2px 7px;
             border-radius: 4px;
             border: 1px solid #334155;
+            font-family: Consolas, Monaco, monospace;
+        }
+
+        .fact-tpl-tag.tms {
+            background: rgba(16, 185, 129, 0.16);
+            color: #34d399;
+            border-color: rgba(16, 185, 129, 0.45);
         }
 
         .fact-slots-table {
@@ -688,17 +717,126 @@
             background: #991b1b;
             color: #ffffff;
         }
+
+        /* Картки правил для Частини 4 */
+        .rules-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .rule-card {
+            background: #0b1120;
+            border: 1px solid #1e293b;
+            border-left: 4px solid #3b82f6;
+            border-radius: 10px;
+            padding: 13px 15px;
+            transition: opacity 0.2s;
+        }
+
+        .rule-card.disabled {
+            opacity: 0.55;
+            border-left-color: #475569;
+        }
+
+        .rule-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
+        .rule-name-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .rule-name {
+            font-family: Consolas, Monaco, monospace;
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: #f8fafc;
+        }
+
+        .ce-badge {
+            background: #172554;
+            color: #60a5fa;
+            border: 1px solid #1d4ed8;
+            padding: 2px 8px;
+            border-radius: 5px;
+            font-family: Consolas, Monaco, monospace;
+            font-size: 0.72rem;
+            font-weight: 600;
+        }
+
+        .rule-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .fired-badge {
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            background: #1e293b;
+            color: #94a3b8;
+        }
+
+        .fired-badge.active {
+            background: rgba(16, 185, 129, 0.16);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+        }
+
+        .rule-desc {
+            font-size: 0.82rem;
+            color: #94a3b8;
+            margin-bottom: 8px;
+        }
+
+        .rule-code {
+            display: block;
+            background: #060a14;
+            border: 1px solid #1e293b;
+            border-radius: 6px;
+            padding: 7px 10px;
+            font-family: Consolas, Monaco, monospace;
+            font-size: 0.76rem;
+            color: #38bdf8;
+            overflow-x: auto;
+        }
+
+        .rule-activations {
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px dashed #1e293b;
+            list-style: none;
+            font-size: 0.8rem;
+            color: #34d399;
+        }
+
+        .rule-activations li {
+            margin-bottom: 3px;
+        }
     </style>
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>Нечітка експертна система проєктування нейромереж</h1>
-            <p class="subtitle">СППР для підбору архітектури за ТЗ, нечіткого виведення (Sing-метрика) та керування базою фактів</p>
+            <h1>Нечітка експертна система проєктування нейромереж (KRATOS)</h1>
+            <p class="subtitle">СППР для підбору архітектури за ТЗ, нечіткого виведення (Sing-метрика), керування фактами та Python Rule Engine</p>
             
             <div class="tabs">
                 <button id="btn-part1" class="tab-btn active" onclick="focusPart(1)">Частина 1: База знань та ТЗ</button>
                 <button id="btn-part2" class="tab-btn" onclick="focusPart(2)">Частина 2: База фактів / Пам'ять</button>
+                <button id="btn-part4" class="tab-btn" onclick="focusPart(4)">Частина 4: Рушій правил та TMS (Python)</button>
             </div>
         </header>
 
@@ -810,15 +948,6 @@
                 </section>
             </div>
 
-            <!-- ПІДКАЗКИ ТИПІВ НЕЙРОННИХ МЕРЕЖ (SNN, CNN, Transformer, RNN...) -->
-            <div class="card" id="nn-types-card" style="display: none; margin-top: 20px;">
-                <h3>Рекомендовані типи нейронних мереж для даного ТЗ</h3>
-                <p style="font-size: 0.9rem; color: #94a3b8; margin-bottom: 14px;">
-                    Топ-4 види нейромереж (спайкінгові, згорткові, трансформери, рекурентні тощо), підібрані за текстом ТЗ та параметрами x<sub>1</sub>–x<sub>10</sub>.
-                </p>
-                <div id="nn-types-container" class="nn-types-grid"></div>
-            </div>
-
             <section class="card blueprint-card">
                 <div class="blueprint-header">
                     <div>
@@ -844,7 +973,7 @@
             </section>
         </div>
 
-        <!-- ==================== ЧАСТИНА 2 (ВІДКРИВАЄТЬСЯ ВГОРІ ПРИ НАТИСКАННІ ВКЛАДКИ 2) ==================== -->
+        <!-- ==================== ЧАСТИНА 2 ==================== -->
         <div id="part-2-section" class="part2-section" style="display: none;">
             <div class="part2-banner">
                 <div class="part2-title-group">
@@ -927,11 +1056,6 @@
                 </section>
             </div>
         </div>
-<<<<<<< HEAD
-    </div>
-
-    <script src="app.js?v=2"></script>
-=======
 
         <!-- ==================== ЧАСТИНА 4 (PYTHON RULE ENGINE & TMS) ==================== -->
         <div id="part-4-section" class="part2-section" style="display: none;">
@@ -1072,6 +1196,5 @@
     </div>
 
     <script src="app.js?v=5"></script>
->>>>>>> 318362f (Add es_globals module and update dependencies)
 </body>
 </html>
