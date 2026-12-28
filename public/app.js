@@ -1,9 +1,10 @@
-// Перемикання вкладок (1, 2, 4)
+// Перемикання вкладок (1, 2, 4, 7)
 function focusPart(partNum) {
     const tabs = [
         { num: 1, btn: document.getElementById('btn-part1'), sec: document.getElementById('part-1-section') },
         { num: 2, btn: document.getElementById('btn-part2'), sec: document.getElementById('part-2-section') },
-        { num: 4, btn: document.getElementById('btn-part4'), sec: document.getElementById('part-4-section') }
+        { num: 4, btn: document.getElementById('btn-part4'), sec: document.getElementById('part-4-section') },
+        { num: 7, btn: document.getElementById('btn-part7'), sec: document.getElementById('part-7-section') }
     ];
 
     tabs.forEach(t => {
@@ -22,10 +23,13 @@ function focusPart(partNum) {
         loadFacts();
     } else if (partNum === 4) {
         loadEngineState();
+    } else if (partNum === 7 && typeof oopReset === 'function') {
+        oopReset();
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
 
 function updateVal(id) {
     document.getElementById(`val-${id}`).textContent = document.getElementById(id).value;
@@ -1143,4 +1147,61 @@ document.addEventListener('DOMContentLoaded', () => {
     esgLoadState();
     esfInit();
     esfRefreshBridge();
+});
+
+// === Частина 7–8: ООП (COOL / Python) ===
+function renderOOP(data) {
+  const fields = [
+    ["Клас", data.class],
+    ["safety", data.safety],
+    ["hammer", data.hammer],
+    ["chamber", data.chamber],
+    ["rounds", data.rounds],
+    ["slide", data.slide],
+    ["magazine", data.magazine],
+    ["task.check", data.check],
+    ["task.fired", data.fired],
+  ];
+  const slotsEl = document.getElementById("oop-slots");
+  if (slotsEl) {
+    slotsEl.innerHTML = fields.map(
+      ([k, v]) => `
+        <div style="background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px 12px;">
+          <div style="font-size:12px; color:#94a3b8;">${k}</div>
+          <div style="font-family:Consolas,monospace; font-size:15px; color:#38bdf8; margin-top:2px;">${v}</div>
+        </div>`
+    ).join("");
+  }
+  const logEl = document.getElementById("oop-log");
+  if (logEl) {
+    logEl.textContent = (data.log || []).join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+}
+
+async function oopReset() {
+  const weapon = document.getElementById("oop-weapon")?.value || "pistol";
+  const res = await fetch("/api/oop/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weapon }),
+  });
+  renderOOP(await res.json());
+}
+
+async function oopStep() {
+  const res = await fetch("/api/oop/step", { method: "POST" });
+  renderOOP(await res.json());
+}
+
+async function oopRun() {
+  const res = await fetch("/api/oop/run", { method: "POST" });
+  renderOOP(await res.json());
+}
+
+// Автоматична ініціалізація при завантаженні сторінки
+document.addEventListener("DOMContentLoaded", () => {
+  if (document.getElementById("oop-slots")) {
+    oopReset();
+  }
 });

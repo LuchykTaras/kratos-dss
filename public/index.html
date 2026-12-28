@@ -834,10 +834,12 @@
             <p class="subtitle">СППР для підбору архітектури за ТЗ, нечіткого виведення (Sing-метрика), керування фактами та Python Rule Engine</p>
             
             <div class="tabs">
-                <button id="btn-part1" class="tab-btn active" onclick="focusPart(1)">Частина 1: База знань та ТЗ</button>
-                <button id="btn-part2" class="tab-btn" onclick="focusPart(2)">Частина 2: База фактів / Пам'ять</button>
-                <button id="btn-part4" class="tab-btn" onclick="focusPart(4)">Частина 4: Рушій правил та TMS (Python)</button>
-            </div>
+            <button id="btn-part1" class="tab-btn active" onclick="focusPart(1)">Частина 1: База знань та ТЗ</button>
+            <button id="btn-part2" class="tab-btn" onclick="focusPart(2)">Частина 2: База фактів / Пам'ять</button>
+            <button id="btn-part4" class="tab-btn" onclick="focusPart(4)">Частина 4: Рушій правил та TMS (Python)</button>
+            <button id="btn-part7" class="tab-btn" onclick="focusPart(7)">Частина 7–8: ООП (COOL / Python)</button>
+        </div>
+
         </header>
 
         <!-- ==================== ЧАСТИНА 1 ==================== -->
@@ -1139,7 +1141,63 @@
             </div>
         </div>
 
-        <!-- ==================== ГЛОБАЛЬНІ ЗМІННІ ЕС (defglobal) ==================== -->
+            </div> <!-- це закриваючий тег #part-4-section -->
+
+    <!-- ==================== ЧАСТИНА 7–8 (ООП COOL / PYTHON) ==================== -->
+    <div id="part-7-section" class="part2-section" style="display: none;">
+      <div class="card" style="padding: 20px; margin-bottom: 16px;">
+        <h2>Частина 7–8. Об’єктно-орієнтована ЕС (COOL / Python)</h2>
+        <p style="color: #94a3b8; font-size: 14px;">
+          Ієрархія: <code>Firearm (ABC)</code> → <code>Pistol (PPK)</code> / <code>Revolver (Colt_Python)</code>. 
+          Демонстрація інкапсуляції, спадкування, поліморфізму та сліду пояснень.
+        </p>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0;">
+          <select id="oop-weapon" onchange="oopReset()" style="width: auto; padding: 8px 12px; border-radius: 6px; background: #0f172a; color: #e2e8f0; border: 1px solid #334155;">
+            <option value="pistol">Pistol (PPK)</option>
+            <option value="revolver">Revolver (Colt_Python)</option>
+          </select>
+          <button onclick="oopReset()" class="tool-btn">Скинути (Reset)</button>
+          <button onclick="oopStep()" class="tool-btn">1 крок (Step)</button>
+          <button onclick="oopRun()" class="tool-btn primary">Запустити все (Run)</button>
+        </div>
+
+        <div id="oop-slots" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px;"></div>
+
+        <div style="font-size: 12px; color: #38bdf8; margin-bottom: 6px;">ПІДСИСТЕМА ПОЯСНЕННЯ (СЛІД МІРКУВАНЬ ООП)</div>
+        <pre id="oop-log" style="background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 12px; min-height: 220px; max-height: 360px; overflow-y: auto; font-family: Consolas, monospace; font-size: 13px; white-space: pre-wrap; color: #e2e8f0;"></pre>
+              </div>
+    </div>
+
+    <!-- ==================== ЧАСТИНА 7–8 (ООП COOL / PYTHON) ==================== -->
+    <div id="part-7-section" class="part2-section" style="display: none;">
+      <div class="card" style="padding: 20px; margin-bottom: 16px;">
+        <h2>Частина 7–8. Об’єктно-орієнтована ЕС (COOL / Python)</h2>
+        <p style="color: #94a3b8; font-size: 14px;">
+          Ієрархія: <code>Firearm (ABC)</code> → <code>Pistol (PPK)</code> / <code>Revolver (Colt_Python)</code>. 
+          Демонстрація інкапсуляції, спадкування, поліморфізму та сліду пояснень.
+        </p>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0;">
+          <select id="oop-weapon" onchange="oopReset()" style="width: auto; padding: 8px 12px; border-radius: 6px; background: #0f172a; color: #e2e8f0; border: 1px solid #334155;">
+            <option value="pistol">Pistol (PPK)</option>
+            <option value="revolver">Revolver (Colt_Python)</option>
+          </select>
+          <button onclick="oopReset()" class="tool-btn">Скинути (Reset)</button>
+          <button onclick="oopStep()" class="tool-btn">1 крок (Step)</button>
+          <button onclick="oopRun()" class="tool-btn primary">Запустити все (Run)</button>
+        </div>
+
+        <div id="oop-slots" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px;"></div>
+
+        <div style="font-size: 12px; color: #38bdf8; margin-bottom: 6px;">ПІДСИСТЕМА ПОЯСНЕННЯ (СЛІД МІРКУВАНЬ ООП)</div>
+        <pre id="oop-log" style="background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 12px; min-height: 220px; max-height: 360px; overflow-y: auto; font-family: Consolas, monospace; font-size: 13px; white-space: pre-wrap; color: #e2e8f0;"></pre>
+      </div>
+    </div>
+
+    <!-- ==================== ГЛОБАЛЬНІ ЗМІННІ ЕС (defglobal) ==================== -->
+
+
         <section id="esg-panel" class="card" style="margin-top: 20px;">
             <h2 style="margin-bottom: 6px; color: #38bdf8;">Глобальні змінні ЕС (defglobal), вирішення конфліктів та пам'ять станів</h2>
             <p class="hint-text">Ізольований модуль керування процесом висновку — не змінює існуючі правила та робочу пам'ять KRATOS.</p>

@@ -1,7 +1,10 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
+from dataclasses import dataclass, field
+import os
 import numpy as np
 import skfuzzy as fuzz
 from skfuzzy import control as ctrl
@@ -21,6 +24,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 # =====================================================================
 # МОДУЛЬ ДЛЯ ЛАБОРАТОРНОЇ РОБОТИ № 2: РОБОЧА ПАМ'ЯТЬ ФАКТІВ (CLIPS-STYLE)
@@ -354,10 +358,6 @@ def evaluate_model(req: EvaluationRequest):
     }
 
 
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
-
-
 # ==================== ЧАСТИНА 4: PYTHON RULE ENGINE & TMS (KRATOS) ====================
 
 @dataclass
@@ -470,7 +470,6 @@ class KratosInferenceEngine:
         self.logs.clear()
         self.last_activations.clear()
 
-        # Початкові факти предметної області KRATOS
         self.assert_fact("SLARequirement", {"name": "Edge_Vision_SLA", "max_latency_ms": 25, "max_ram_mb": 2048, "min_accuracy": 76.0})
         self.assert_fact("Architecture", {"name": "MobileNetV3-Small", "latency_ms": 14, "ram_mb": 320, "accuracy": 78.5, "int8": True})
         self.assert_fact("Architecture", {"name": "YOLOv8n", "latency_ms": 22, "ram_mb": 640, "accuracy": 82.0, "int8": True})
@@ -482,11 +481,6 @@ class KratosInferenceEngine:
         self.log("info", "Ініціалізовано робочу пам'ять KRATOS (7 базових фактів: ТЗ, 4 архітектури, 2 Edge-вузли).")
 
     def propagate_truth_maintenance(self) -> None:
-        """
-        Механізм Truth Maintenance (TMS):
-        1. Перевіряє, чи всі батьківські факти (premises) ще існують у пам'яті.
-        2. Перевіряє, чи умови logical-правила досі виконуються після модифікації слотів.
-        """
         active_ids = set(self.facts.keys())
         sla_facts = [f for f in self.facts.values() if f.kind == "SLARequirement"]
         sla = sla_facts[0] if sla_facts else None
@@ -495,11 +489,9 @@ class KratosInferenceEngine:
         for fid, fact in self.facts.items():
             if fact.support != "logical":
                 continue
-            # Перевірка цілісності посилань на батьківські факти
             if not all(pid in active_ids for pid in fact.premises):
                 to_revoke.append(fid)
                 continue
-            # Перевірка актуальності умов ТЗ
             if fact.created_by == "LogicalDeploymentCert" and sla:
                 arch = self.facts.get(fact.premises[0])
                 hw = self.facts.get(fact.premises[1])
@@ -546,7 +538,6 @@ class KratosInferenceEngine:
         slas = [f for f in self.facts.values() if f.kind == "SLARequirement"]
         sla = slas[0] if slas else None
 
-        # 1. TEST: порівняння пар архітектур
         if self.rules["pareto_test"].enabled:
             for a1 in archs:
                 for a2 in archs:
@@ -555,7 +546,6 @@ class KratosInferenceEngine:
                         self.last_activations["pareto_test"].append(msg)
                         self.log("rule", f"[TEST] {msg}")
 
-        # 2. AND / OR / NOT: шлюз готовності до продакшену
         if self.rules["readiness_and_or_not"].enabled and sla:
             for a in archs:
                 cond_or = a.data["int8"] or (a.data["latency_ms"] <= 20)
@@ -566,14 +556,12 @@ class KratosInferenceEngine:
                     self.last_activations["readiness_and_or_not"].append(msg)
                     self.log("rule", f"[AND/OR/NOT] {msg}")
 
-        # 3. EXISTS: одноразова активація за наявності хоча б однієї фолбек-моделі
         if self.rules["baseline_exists"].enabled:
             if any(a.data["latency_ms"] <= 20 and a.data["ram_mb"] <= 512 for a in archs):
                 msg = "Активовано Safe Edge Fallback (знайдено хоча б одну модель <= 20 мс та <= 512 МБ — спрацювало 1 раз)"
                 self.last_activations["baseline_exists"].append(msg)
                 self.log("rule", f"[EXISTS] {msg}")
 
-        # 4. FORALL: перевірка всіх вузлів кластера
         if self.rules["cluster_forall"].enabled:
             edge_nodes = [h for h in hws if h.data.get("tier") == "Edge"]
             if edge_nodes and all("INT8" in h.data.get("precisions", []) for h in edge_nodes):
@@ -583,7 +571,6 @@ class KratosInferenceEngine:
             else:
                 self.log("warn", "[FORALL] Аудит не пройдено: не всі Edge-вузли підтримують INT8.")
 
-        # 5. LOGICAL (TMS): генерація логічно залежних сертифікатів
         if self.rules["logical_cert"].enabled and sla:
             for a in archs:
                 for h in hws:
@@ -725,7 +712,7 @@ def engine_latency_report() -> Dict[str, Any]:
     spread_fn = esf_store.deffunctions.get("latency_spread")
     range_gf = esf_store.generics.get("show_latency_range")
 
-    sample_args = lats[:3]  # avg_latency_flex приймає 2 або 3 значення
+    sample_args = lats[:3]
     avg_val = None
     spread_val = None
     range_val = None
@@ -761,8 +748,93 @@ def engine_latency_report() -> Dict[str, Any]:
     }
 
 
-import os
-from fastapi.staticfiles import StaticFiles
+# =====================================================================
+# ЧАСТИНА 7–8: ОБ'ЄКТНО-ОРІЄНТОВАНА ЕС (COOL / PYTHON)
+# =====================================================================
+try:
+    from .oop_es import Pistol, Revolver, RangeTest, build_expert_system
+except ImportError:
+    from oop_es import Pistol, Revolver, RangeTest, build_expert_system
+
+oop_es = build_expert_system()
+oop_state: Dict[str, Any] = {"obj": None, "task": None, "step": 0, "log": []}
+
+
+def _oop_serialize() -> Dict[str, Any]:
+    obj, task = oop_state["obj"], oop_state["task"]
+    return {
+        "class": obj.__class__.__name__,
+        "name": obj.name,
+        "safety": obj.safety,
+        "hammer": obj.hammer,
+        "chamber": obj.chamber,
+        "rounds": obj.rounds,
+        "slide": getattr(obj, "slide", "—"),
+        "magazine": getattr(obj, "magazine", "—"),
+        "check": task.check,
+        "fired": task.fired,
+        "step": oop_state["step"],
+        "log": oop_state["log"],
+    }
+
+
+def _oop_reset(weapon: str = "pistol") -> None:
+    if weapon == "pistol":
+        oop_state["obj"] = Pistol(
+            name="PPK", safety="on", slide="forward",
+            hammer="down", chamber=0, magazine="out", rounds=6
+        )
+    else:
+        oop_state["obj"] = Revolver(
+            name="Colt_Python", safety="off",
+            hammer="down", chamber=0, rounds=5
+        )
+    oop_state["task"] = RangeTest(target_name=oop_state["obj"].name)
+    oop_state["step"] = 0
+    oop_state["log"] = [f"Скинуто. Початковий стан: {oop_state['obj'].ppinstance()}"]
+
+
+def _oop_step() -> bool:
+    obj, task = oop_state["obj"], oop_state["task"]
+    for rule in oop_es.rules:
+        if rule.condition(obj, task):
+            oop_state["step"] += 1
+            msg = rule.action(obj, task)
+            oop_state["log"].append(
+                f"Крок {oop_state['step']} | [{obj.name}] | Правило '{rule.name}': {rule.description} -> {msg}"
+            )
+            return True
+    oop_state["log"].append(f"[Завершено] Більше немає активованих правил для [{obj.name}].")
+    return False
+
+
+class OOPResetReq(BaseModel):
+    weapon: str = "pistol"
+
+
+@app.post("/api/oop/reset")
+def api_oop_reset(req: OOPResetReq) -> Dict[str, Any]:
+    _oop_reset(req.weapon)
+    return _oop_serialize()
+
+
+@app.post("/api/oop/step")
+def api_oop_step() -> Dict[str, Any]:
+    if oop_state["obj"] is None:
+        _oop_reset("pistol")
+    _oop_step()
+    return _oop_serialize()
+
+
+@app.post("/api/oop/run")
+def api_oop_run() -> Dict[str, Any]:
+    if oop_state["obj"] is None:
+        _oop_reset("pistol")
+    for _ in range(30):
+        if not _oop_step():
+            break
+    return _oop_serialize()
+
 
 # Роздача фронтенду тільки при локальному запуску (Vercel ігнорує цей блок)
 if not os.environ.get("VERCEL"):
